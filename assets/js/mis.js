@@ -12,6 +12,48 @@
 	// Next-page link — same for both modes
 	const NEXT_LINK_SEL = '.wp-pagenavi .nextpostslink, .pagination .next, a[rel="next"]';
 
+	// ─── Debug ───────────────────────────────────────────────────────────────────
+
+	const DEBUG = typeof misSettings !== 'undefined' && misSettings.debug;
+
+	function dbg( ...args ) {
+		if ( DEBUG ) console.log( '[MIS]', ...args );
+	}
+
+	function snapshotDOM() {
+		dbg( '── DOM Snapshot ──────────────────────────────' );
+		dbg( '.mis-trigger elements:', document.querySelectorAll( '.mis-trigger' ).length );
+		dbg( BLOG_WRAPPER_SEL + ':', document.querySelectorAll( BLOG_WRAPPER_SEL ).length );
+		dbg( BLOG_CONTAINER_SEL + ':', document.querySelectorAll( BLOG_CONTAINER_SEL ).length );
+		dbg( '.et_pb_post:', document.querySelectorAll( '.et_pb_post' ).length );
+		dbg( '[data-loop-item]:', document.querySelectorAll( LOOP_ITEM_ATTR ).length );
+		dbg( '.wp-pagenavi:', document.querySelectorAll( '.wp-pagenavi' ).length );
+		dbg( '.pagination:', document.querySelectorAll( '.pagination' ).length );
+		dbg( 'a[rel="next"]:', document.querySelectorAll( 'a[rel="next"]' ).length );
+
+		const nextLink = document.querySelector( NEXT_LINK_SEL );
+		dbg( 'Next-page link href:', nextLink ? nextLink.href : 'NONE' );
+
+		const firstItem = document.querySelector( LOOP_ITEM_ATTR );
+		if ( firstItem ) {
+			dbg( 'First [data-loop-item] parent chain:' );
+			let el = firstItem.parentElement;
+			for ( let i = 0; el && i < 8; i++ ) {
+				dbg( `  [${ i }]`, el.tagName, ( el.className || '' ).substring( 0, 120 ) );
+				el = el.parentElement;
+			}
+		}
+
+		const pag = document.querySelector( '.wp-pagenavi, .pagination' );
+		if ( pag ) {
+			dbg( 'Pagination HTML:', pag.outerHTML.substring( 0, 400 ) );
+		}
+
+		dbg( '─────────────────────────────────────────────' );
+	}
+
+	// ─── Main class ──────────────────────────────────────────────────────────────
+
 	class MikhaelInfiniteScroll {
 		constructor( trigger, config ) {
 			this.trigger        = trigger;
@@ -26,39 +68,49 @@
 		}
 
 		init() {
+			dbg( 'init() — config:', this.config );
+
 			const loopItems = Array.from( document.querySelectorAll( LOOP_ITEM_ATTR ) );
 
 			if ( loopItems.length ) {
 				this.mode           = 'loop';
 				this.postsContainer = this._findLoopContainer( loopItems );
 				this.itemSel        = LOOP_ITEM_ATTR;
+				dbg( 'Mode: custom loop. Container:', this.postsContainer );
 			} else {
 				this.mode           = 'blog';
 				const wrapper       = this._findBlogWrapper();
 				this.postsContainer = wrapper ? wrapper.querySelector( BLOG_CONTAINER_SEL ) : null;
 				this.itemSel        = BLOG_ITEMS_SEL;
+				dbg( 'Mode: blog. Wrapper:', wrapper, '  postsContainer:', this.postsContainer );
 			}
 
-			if ( ! this.postsContainer ) return;
+			if ( ! this.postsContainer ) {
+				dbg( 'ABORT: could not resolve a posts container.' );
+				return;
+			}
 
-			// For custom loops, pagination is a separate Divi module — search globally.
 			const paginationEl = document.querySelector( '.wp-pagenavi, .pagination' );
 			this.nextUrl       = this._getNextUrl();
+			dbg( 'paginationEl:', paginationEl, '  nextUrl:', this.nextUrl );
 
-			// Hide native pagination — we own navigation from here.
 			if ( paginationEl ) {
 				const moduleWrapper = paginationEl.closest( '.et_pb_module, .et_pb_row' ) || paginationEl;
 				moduleWrapper.classList.add( 'mis-pagination-hidden' );
+				dbg( 'Hid pagination wrapper:', moduleWrapper.className );
 			}
 
 			if ( ! this.nextUrl ) {
+				dbg( 'No next-page link — single page or last page. Terminating.' );
 				this._terminate();
 				return;
 			}
 
 			if ( this.config.autoload ) {
+				dbg( 'Trigger mode: IntersectionObserver' );
 				this._initObserver();
 			} else {
+				dbg( 'Trigger mode: Load More button' );
 				this._initButton();
 			}
 		}
@@ -76,6 +128,7 @@
 		_findBlogWrapper() {
 			const selector = this.config.targetWrapper || BLOG_WRAPPER_SEL;
 			const all      = Array.from( document.querySelectorAll( selector ) );
+			dbg( 'Blog wrapper candidates for "' + selector + '":', all.length );
 			if ( ! all.length ) return null;
 			if ( all.length === 1 ) return all[ 0 ];
 
@@ -98,6 +151,7 @@
 			btn.addEventListener( 'click', () => this._loadMore() );
 			this.button = btn;
 			this.trigger.appendChild( btn );
+			dbg( 'Button created and appended.' );
 		}
 
 		_initObserver() {
@@ -110,11 +164,13 @@
 				{ rootMargin: '300px' }
 			);
 			this.observer.observe( this.trigger );
+			dbg( 'IntersectionObserver attached.' );
 		}
 
 		async _loadMore() {
 			if ( this.isLoading || ! this.nextUrl ) return;
 
+			dbg( 'Fetching:', this.nextUrl );
 			this.isLoading = true;
 			this.trigger.classList.add( 'is-loading' );
 			if ( this.button ) this.button.classList.add( 'is-loading' );
@@ -124,13 +180,14 @@
 				const html     = await res.text();
 				const doc      = new DOMParser().parseFromString( html, 'text/html' );
 				const newItems = Array.from( doc.querySelectorAll( this.itemSel ) );
+				dbg( 'New items in response:', newItems.length, '  selector used:', this.itemSel );
 
 				if ( ! newItems.length ) {
+					dbg( 'No items found in response — terminating.' );
 					this._terminate();
 					return;
 				}
 
-				// Insert after the last existing loop item.
 				const existing = this.postsContainer.querySelectorAll( this.itemSel );
 				const anchor   = existing.length ? existing[ existing.length - 1 ] : null;
 
@@ -142,11 +199,12 @@
 					}
 				} );
 
-				// Advance the cursor from the fetched page's pagination.
 				const nextLink = doc.querySelector( NEXT_LINK_SEL );
 				this.nextUrl   = nextLink ? nextLink.href : null;
+				dbg( 'Next URL after load:', this.nextUrl );
 
-				// Signal Divi and third-party scripts to reinitialise new content.
+				this._reinitDiviLinks( doc, newItems );
+
 				document.body.dispatchEvent( new Event( 'post-load' ) );
 				window.dispatchEvent( new CustomEvent( 'divi:setPaginatedContent', {
 					detail: { container: this.postsContainer },
@@ -163,7 +221,57 @@
 			}
 		}
 
+		_reinitDiviLinks( doc, newItems ) {
+			const scriptEl = doc.getElementById( 'divi-script-library-link-js-extra' );
+			if ( ! scriptEl ) return;
+
+			const match = scriptEl.textContent.match( /var diviElementLinkData\s*=\s*(\[[\s\S]*?\]);/ );
+			if ( ! match ) return;
+
+			let linkData;
+			try {
+				linkData = JSON.parse( match[ 1 ] );
+			} catch ( e ) {
+				dbg( 'Failed to parse diviElementLinkData from fetched page:', e );
+				return;
+			}
+
+			if ( ! linkData.length ) return;
+			dbg( 'Attaching Divi links to', newItems.length, 'new items,', linkData.length, 'entries.' );
+
+			linkData.forEach( entry => {
+				if ( ! entry.class || ! entry.url || ! entry.target ) return;
+
+				// The class value is a selector path like "et-db #et-boc .et-l .et_pb_row_1_tb_body".
+				// The leaf (last token) is the class that lives on the row element itself.
+				const parts    = entry.class.trim().split( /\s+/ );
+				const lastPart = parts[ parts.length - 1 ];
+				if ( ! lastPart.startsWith( '.' ) ) return;
+				const leafClass = lastPart.slice( 1 );
+
+				const url = entry.url.replace( /&#91;/g, '[' ).replace( /&#93;/g, ']' );
+
+				newItems.forEach( item => {
+					const targetEl = item.classList.contains( leafClass )
+						? item
+						: item.querySelector( '.' + leafClass );
+					if ( ! targetEl ) return;
+
+					targetEl.addEventListener( 'click', function ( e ) {
+						if ( e.target.closest( 'a, button' ) ) return;
+						e.stopPropagation();
+						if ( entry.target === '_blank' ) {
+							window.open( url );
+						} else {
+							window.location = url;
+						}
+					} );
+				} );
+			} );
+		}
+
 		_terminate() {
+			dbg( 'Terminated — no more pages.' );
 			if ( this.observer ) {
 				this.observer.unobserve( this.trigger );
 				this.observer.disconnect();
@@ -172,6 +280,8 @@
 			this.trigger.classList.add( 'mis-done' );
 		}
 	}
+
+	// ─── Bootstrapper ────────────────────────────────────────────────────────────
 
 	function domReady( fn ) {
 		if ( document.readyState !== 'loading' ) {
@@ -182,6 +292,9 @@
 	}
 
 	domReady( () => {
+		dbg( 'domReady fired. readyState:', document.readyState );
+		snapshotDOM();
+
 		document.querySelectorAll( '.mis-trigger' ).forEach( trigger => {
 			try {
 				const config = JSON.parse( trigger.dataset.config );
